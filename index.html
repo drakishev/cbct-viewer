@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Защищённая страница</title>
+<style>
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:#0e1013; color:#e6e8eb; font:15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .card { width:min(460px, 92vw); background:#171a1f; border:1px solid #2a2f37; border-radius:12px; padding:26px; }
+  h1 { font-size:18px; margin:0 0 6px; }
+  p { color:#9aa3ad; margin:0 0 16px; font-size:14px; }
+  input { width:100%; box-sizing:border-box; padding:10px 12px; border-radius:8px; border:1px solid #39414c; background:#0e1013; color:#e6e8eb; font:14px ui-monospace, Consolas, monospace; }
+  button { margin-top:12px; width:100%; padding:10px; border-radius:8px; border:0; background:#4cc3ff; color:#06131b; font-weight:600; font-size:15px; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  #msg { margin-top:12px; font-size:13px; min-height:18px; }
+  .err { color:#ff6b6b; } .ok { color:#9aa3ad; }
+  .foot { margin-top:16px; font-size:12px; color:#6b7480; }
+</style>
+</head>
+<body>
+<form class="card" id="f" autocomplete="off">
+  <h1>Доступ по токену</h1>
+  <p>Содержимое страницы зашифровано. Введите токен доступа, который вам передали.</p>
+  <input id="tok" type="password" placeholder="Токен доступа" spellcheck="false" autofocus>
+  <button id="go" type="submit">Открыть</button>
+  <div id="msg"></div>
+  <div class="foot">Расшифровка происходит только в вашем браузере; токен никуда не отправляется. Подготовлено с помощью Claude Opus 5.5.</div>
+</form>
+<script>
+const SALT="Ln0/h+0n2S5kp8oN0Z0CBA==", IV="o7YoyN/Zx3ZomQF1", ITER=600000;
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const msg=(t,c)=>{ const m=document.getElementById('msg'); m.textContent=t; m.className=c; };
+let payload=null;
+async function getPayload(){
+  if(payload) return payload;
+  msg('Загрузка данных (~24 МБ)…','ok');
+  const r=await fetch('payload.bin',{cache:'no-store'});
+  if(!r.ok) throw new Error('Не удалось загрузить данные ('+r.status+')');
+  return payload=await r.arrayBuffer();
+}
+async function open_(token){
+  const btn=document.getElementById('go'); btn.disabled=true;
+  try{
+    const data=await getPayload();
+    msg('Проверка токена…','ok');
+    const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(token.trim()),'PBKDF2',false,['deriveKey']);
+    const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(SALT),iterations:ITER,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+    let plain;
+    try{ plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(IV)},key,data); }
+    catch(e){ msg('Неверный токен.','err'); btn.disabled=false; return; }
+    msg('Открываю…','ok');
+    const html=new TextDecoder().decode(plain);
+    document.open(); document.write(html); document.close();
+  }catch(e){ msg(e.message||String(e),'err'); btn.disabled=false; }
+}
+document.getElementById('f').addEventListener('submit',e=>{ e.preventDefault(); const t=document.getElementById('tok').value; if(t) open_(t); });
+// optional: token in the URL fragment (#t=...), never sent to the server; removed from the address bar right away
+const m=location.hash.match(/[#&]t=([^&]+)/);
+if(m){ const t=decodeURIComponent(m[1]); history.replaceState(null,'',location.pathname+location.search); open_(t); }
+</script>
+</body>
+</html>
